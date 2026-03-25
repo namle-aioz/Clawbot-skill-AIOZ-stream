@@ -1,157 +1,196 @@
-# W3Stream Audio API Reference
+# AIOZ Stream API Reference
 
 ## Authentication
 
 All requests require HTTP headers:
-- `stream-public-key`: Your W3Stream public API key
-- `stream-secret-key`: Your W3Stream secret API key
 
-## Quality Presets
+- `stream-public-key`: Your AIOZ Stream public API key
+- `stream-secret-key`: Your AIOZ Stream secret API key
 
-Available quality presets for the `resolution` field:
+Base URL: `https://api.aiozstream.network/api`
 
-- `standard` — Standard quality
-- `good` — Good quality
-- `highest` — Highest quality
-- `lossless` — Lossless quality
+## Script-to-API Mapping
 
-## Streaming Formats
+- `upload_video_file.sh`
+  - `POST /media/create`
+  - `POST /media/{id}/part`
+  - `GET /media/{id}/complete`
+  - `GET /media/{id}`
+- `get_media_list.sh`
+  - `GET /media?search={SEARCH}&page={PAGE}`
+- `get_total_media.sh`
+  - `POST /media` with optional JSON body `{ "search": "...", "page": n }`
+- `get_video_list.sh`
+  - `POST /media` with body `{}`
+- `get_video_url_by_name.sh`
+  - `POST /media` with body `{ "search": "VIDEO_NAME" }`
+- `create_livestream_key.sh`
+  - `POST /live_streams`
+- `get_balance.sh`
+  - `GET /user/me`
+- `get_usage_data.sh`
+  - `GET /analytics/data?from=...&to=...&interval=hour`
+- `get_aggregate_metric.sh`
+  - `POST /analytics/metrics/data/watch_time/sum`
+  - `POST /analytics/metrics/data/view/count`
+- `get_breakdown_metric.sh` / `analytic_data.sh`
+  - `POST /analytics/metrics/bucket/view/device-type`
+  - `POST /analytics/metrics/bucket/view/operator-system`
+  - `POST /analytics/metrics/bucket/view/country`
+  - `POST /analytics/metrics/bucket/view/browser`
 
-Available formats for the `type` field:
+## Media Configurations
 
-- `hls` — HTTP Live Streaming (container: `mpegts` or `mp4`)
-- `dash` — Dynamic Adaptive Streaming (container: `fmp4`)
+### Media Types
 
-## Audio Configuration
+- `video`
+- `audio`
 
-### Codec
-- `aac` — Only supported audio codec
+### Live Streams
 
-### Bitrate Recommendations
+- `type`: `video`
+- `save`: `true`
 
-| Use Case | Bitrate (bps) |
-|----------|---------------|
-| Podcast/Voice | 64000 - 128000 |
-| Music (standard) | 128000 - 192000 |
-| Music (high quality) | 192000 - 256000 |
-| Music (highest) | 256000 - 320000 |
+## Example API Calls (Underlying Scripts)
 
-### Sample Rate Options
-
-Supported sample rates (Hz):
-- `8000`, `11025`, `16000`, `22050`, `32000`, `44100`, `48000`, `88200`, `96000`
-
-**Recommendations:**
-- Voice: `22050` or `32000`
-- Music: `44100` or `48000`
-
-### Other Audio Config Fields
-
-- `channels`: `"2"` (stereo)
-- `language`: BCP 47 language code (e.g., `en`, `vi`, `fr`)
-- `index`: `0` (audio track index)
-
-## Example Configurations
-
-### Standard Quality (Voice/Podcast)
+### Create Media Payload
 
 ```json
 {
-  "resolution": "standard",
-  "type": "hls",
-  "container_type": "mpegts",
-  "audio_config": {
-    "codec": "aac",
-    "bitrate": 128000,
-    "channels": "2",
-    "sample_rate": 44100,
-    "language": "en",
-    "index": 0
+  "title": "Video Title",
+  "type": "video"
+}
+```
+
+### Livestream Create Payload
+
+```json
+{
+  "save": true,
+  "type": "video",
+  "name": "My Stream Key"
+}
+```
+
+### Search/List Media Payloads (`POST /media`)
+
+```json
+{}
+```
+
+```json
+{
+  "search": "keyword"
+}
+```
+
+```json
+{
+  "search": "keyword",
+  "page": 1
+}
+```
+
+### Upload Part Configuration
+
+Required headers and form fields for `POST /media/{id}/part`:
+
+- Header: `Content-Range: bytes 0-{end}/{total}`
+- Field: `file` (binary)
+- Field: `index` (0-based)
+- Field: `hash` (MD5 of the chunk)
+
+### Analytics Query Payload
+
+Used for `watch_time/sum`, `view/count`, and bucket breakdowns:
+
+```json
+{
+  "from": 1672531200,
+  "to": 1675209600,
+  "filter_by": {
+    "media_type": "video"
   }
 }
 ```
 
-### Highest Quality (Music)
+### Usage Data Query (`GET /analytics/data`)
 
-```json
-{
-  "resolution": "highest",
-  "type": "hls",
-  "container_type": "mpegts",
-  "audio_config": {
-    "codec": "aac",
-    "bitrate": 320000,
-    "channels": "2",
-    "sample_rate": 48000,
-    "language": "en",
-    "index": 0
-  }
-}
-```
+Query params used by script:
 
-### Lossless Quality
+- `from`
+- `to`
+- `interval=hour` (fixed in script)
 
-```json
-{
-  "resolution": "lossless",
-  "type": "hls",
-  "container_type": "mpegts",
-  "audio_config": {
-    "codec": "aac",
-    "bitrate": 320000,
-    "channels": "2",
-    "sample_rate": 96000,
-    "language": "en",
-    "index": 0
-  }
-}
-```
+Example:
+`/analytics/data?from=1704067200&to=1704153600&interval=hour`
+
+## Script Input Expectations
+
+- `upload_video_file.sh`: `PUBLIC_KEY SECRET_KEY FILE_PATH_OR_URL TITLE`
+  - Accepts local file path or `http/https` URL.
+- `get_usage_data.sh`: `PUBLIC_KEY SECRET_KEY FROM TO`
+  - `FROM/TO` passed directly to API.
+- `get_aggregate_metric.sh`, `get_breakdown_metric.sh`, `analytic_data.sh`:
+  - `TYPE` must be `video` or `audio`
+  - `FROM/TO` must be `dd/mm/yyyy` (scripts convert to Unix time)
+- `get_media_list.sh`, `get_total_media.sh`:
+  - `PAGE` must be non-negative integer if provided.
 
 ## API Response Fields
 
-### Create Audio Response
+### Media Detail Response
 
 ```json
 {
   "data": {
-    "id": "audio_id_here",
-    "title": "Audio Title",
-    "type": "audio",
-    "status": "transcoding",
-    ...
-  }
-}
-```
-
-**Key fields:**
-- `data.id` — Audio ID (needed to fetch details)
-- `data.status` — Processing status (`transcoding`, `ready`, etc.)
-
-### Get Audio Detail Response
-
-```json
-{
-  "data": {
-    "id": "audio_id",
-    "hls": "https://cdn.example.com/audio.m3u8",
+    "id": "media_id_here",
+    "title": "Video Title",
+    "type": "video",
+    "status": "ready",
     "assets": {
-      "hls": "https://cdn.example.com/audio.m3u8"
-    },
-    "status": "ready"
+      "hls_url": "https://cdn.example.com/video.m3u8",
+      "hls_player_url": "https://player.example.com/?v=...",
+      "mp4_url": "https://cdn.example.com/video.mp4"
+    }
   }
 }
 ```
 
 **Key fields:**
-- `data.hls` — HLS streaming URL (primary)
-- `data.assets.hls` — Alternative HLS URL field
-- `data.status` — Current status
 
-**Note:** Audio objects do NOT have an `mp4_url` field. Only HLS/DASH streaming links are available.
+- `data.id` — Media ID (used for parts/complete ops)
+- `data.status` — Processing status (`transcoding`, `ready`, etc.)
+- `data.assets.hls_player_url` — Player URL suitable for direct playback
+- `data.assets.hls_url` — HLS streaming link
+- `data.assets.mp4_url` — MP4 file link
+
+### Analytics Response
+
+```json
+{
+  "status": "success",
+  "data": {
+    "total": 100,
+    "data": [
+      {
+        "metric_value": 50,
+        "dimension_value": "chrome"
+      }
+    ]
+  }
+}
+```
 
 ## Error Codes
 
 - `401` — Invalid API keys (public or secret key incorrect)
-- `400` — Bad request (malformed JSON or invalid parameters)
-- `404` — Audio not found
+- `400` — Bad request (missing fields, wrong range format)
+- `404` — Media or endpoint not found
 - `500` — Server error (retry recommended)
+
+## Practical Notes for Clawbot
+
+- `get_video_list.sh` currently calls `POST /media` with `{}` and is not hard-filtered to only `type=video`.
+- `get_video_url_by_name.sh` returns search result JSON; caller should parse `data[*].assets.*` fields.
+- After upload complete, media may stay in `transcoding` before URLs are fully available.

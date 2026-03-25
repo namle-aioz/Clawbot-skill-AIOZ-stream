@@ -1,25 +1,26 @@
 ---
-name: aioz-stream-audio-upload
-description: Quick upload audio to AIOZ Stream API. Create audio objects with default or custom encoding configurations, upload the file, complete the upload, then return the audio link to the user.
+name: aioz-stream-toolkit
+description: Respond to user requests for AIOZ Stream API. Use provided scripts to upload videos, fetch analytics, manage media, and create livestreams.
 metadata:
   openclaw:
-    emoji: "🎵"
+    emoji: "🎥"
     requires:
-      bins: 
+      bins:
         - curl
         - jq
         - md5sum
 ---
 
-# AIOZ Stream Audio Upload
+# AIOZ Stream Operations
 
-Upload audio to AIOZ Stream API quickly with API key authentication. The full upload flow requires 3 API calls: Create → Upload Part → Complete.
+Interact with AIOZ Stream API quickly with API key authentication. A suite of integrated bash scripts are provided to automatically call the REST APIs.
 
 ## When to use this skill
 
-- User wants to upload or create an audio on AIOZ Stream
-- User mentions "upload audio", "create audio", "aioz stream audio"
-- User wants to get an HLS streaming link for their audio
+- User wants to upload or create a video on AIOZ Stream
+- User mentions "upload video", "create video", "aioz stream video"
+- User wants to query view analytics, live streams, or account balances
+- User wants to get an HLS/MP4 streaming link for their video
 
 ## Authentication
 
@@ -28,126 +29,132 @@ This skill uses API key authentication. The user must provide:
 - `stream-public-key`: their AIOZ Stream public key
 - `stream-secret-key`: their AIOZ Stream secret key
 
-Ask the user for these keys if not provided. They will be sent as HTTP headers on ALL API calls.
+Ask the user for these keys if not provided. They will be passed as parameters to all scripts in the `scripts/` folder.
 
-## Usage Options
+## Usage Options (Available Scripts)
 
-When the user wants to upload audio, ask them to choose:
+When the user asks for a feature, use one of the bash scripts located in the `scripts/` directory.
 
-### Option 1: Default Upload (Quick)
+### Script Routing Map (for Clawbot)
 
-Creates an audio object with minimal config — just a title. Then uploads the file.
+- Upload local file or URL to video: `./scripts/upload_video_file.sh PUBLIC_KEY SECRET_KEY FILE_PATH_OR_URL "TITLE"`
+- Get media list (GET with optional query params): `./scripts/get_media_list.sh PUBLIC_KEY SECRET_KEY [SEARCH] [PAGE]`
+- Get media list via POST body (search/page): `./scripts/get_total_media.sh PUBLIC_KEY SECRET_KEY [SEARCH] [PAGE]`
+- Get all media via POST `{}`: `./scripts/get_video_list.sh PUBLIC_KEY SECRET_KEY`
+- Search media by name via POST body: `./scripts/get_video_url_by_name.sh PUBLIC_KEY SECRET_KEY "VIDEO_NAME"`
+- Create livestream key: `./scripts/create_livestream_key.sh PUBLIC_KEY SECRET_KEY "KEY_NAME"`
+- Get account/user info and balance: `./scripts/get_balance.sh PUBLIC_KEY SECRET_KEY`
+- Get usage data (fixed interval=hour): `./scripts/get_usage_data.sh PUBLIC_KEY SECRET_KEY FROM TO`
+- Get aggregate analytics (watch_time + view_count): `./scripts/get_aggregate_metric.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
+- Get breakdown analytics (device/os/country/browser): `./scripts/get_breakdown_metric.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
+- Combined aggregate + breakdown report: `./scripts/analytic_data.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
 
-Example user prompt:
-> "Upload audio file /path/to/audio.mp3 with title My Podcast"
+### 1. Upload Video (Default Flow)
 
-### Option 2: Custom Upload (Advanced)
-
-Creates an audio object with full encoding configuration including quality presets, bitrate, sample rate, tags, metadata, etc. Then uploads the file.
-
-Example user prompt:
-> "Upload audio with custom config: title My Podcast, highest quality HLS, 320kbps, 48000Hz, tags podcast,tech"
-
-## Full Upload Flow (3 Steps)
-
-### Step 1: Create Audio Object
-
-**Default:**
+Use this script to automatically create a video object, upload the file, and complete the flow:
 
 ```bash
-curl -s -X POST 'https://api-w3stream.attoaioz.cyou/api/videos/create' \
-  -H 'stream-public-key: PUBLIC_KEY' \
-  -H 'stream-secret-key: SECRET_KEY' \
+./scripts/upload_video_file.sh PUBLIC_KEY SECRET_KEY "/path/to/video.mp4" "Video Title"
+# or URL input:
+./scripts/upload_video_file.sh PUBLIC_KEY SECRET_KEY "https://example.com/video.mp4" "Video Title"
+```
+
+Actual behavior in script:
+
+- Accepts local file path **or** HTTP/HTTPS URL.
+- Validates video by extension (and by MIME where possible).
+- If URL is provided, downloads to a temp file first, then uploads.
+
+### 2. Analytics & Usage
+
+To get metrics or account usage:
+
+- **Usage Data:** `./scripts/get_usage_data.sh PUBLIC_KEY SECRET_KEY FROM TO`
+  - Calls `GET /analytics/data?from=...&to=...&interval=hour`
+  - `FROM`/`TO` are passed through directly (timestamp/date accepted by API)
+- **Aggregate Metrics:** `./scripts/get_aggregate_metric.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
+- **Breakdown Metrics:** `./scripts/get_breakdown_metric.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
+- **All-in-one Analytics:** `./scripts/analytic_data.sh PUBLIC_KEY SECRET_KEY TYPE FROM TO`
+
+For `get_aggregate_metric.sh`, `get_breakdown_metric.sh`, `analytic_data.sh`:
+
+- `TYPE` must be `video` or `audio`
+- `FROM` and `TO` must be `dd/mm/yyyy` (scripts convert to Unix timestamp)
+
+### 3. Media & Livestream Management
+
+To search existing media, get balance, or create keys:
+
+- **List Media:** `./scripts/get_media_list.sh PUBLIC_KEY SECRET_KEY [SEARCH] [PAGE]`
+- **Total Media:** `./scripts/get_total_media.sh PUBLIC_KEY SECRET_KEY [SEARCH] [PAGE]`
+- **Video List:** `./scripts/get_video_list.sh PUBLIC_KEY SECRET_KEY`
+- **Search Video URL:** `./scripts/get_video_url_by_name.sh PUBLIC_KEY SECRET_KEY "Video Name"`
+- **Livestream Key:** `./scripts/create_livestream_key.sh PUBLIC_KEY SECRET_KEY "Key Name"`
+- **Balance:** `./scripts/get_balance.sh PUBLIC_KEY SECRET_KEY`
+
+Notes:
+
+- `get_video_list.sh` currently returns all media (`POST /media` with empty body), not strictly video-only filtering.
+- `get_video_url_by_name.sh` currently returns search results JSON; it does not extract one URL field automatically.
+
+## Full Upload Flow (Script does 5 steps)
+
+For reference, `upload_video_file.sh` does:
+
+1. Create media object
+2. Upload media part
+3. Complete upload
+4. Fetch media detail
+5. Print status and URLs (`hls_player_url`, `hls_url`, `mp4_url`)
+
+If doing manual `curl`, the core upload flow is the first 3 steps below.
+
+### Step 1: Create Video Object
+
+```bash
+curl -s -X POST 'https://api.aiozstream.network/api/media/create' \
+  -H "stream-public-key: PUBLIC_KEY" \
+  -H "stream-secret-key: SECRET_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
-    "title": "AUDIO_TITLE",
-    "type": "audio"
+    "title": "VIDEO_TITLE",
+    "type": "video"
   }'
 ```
 
-**Custom (with encoding config):**
-
-```bash
-curl -s -X POST 'https://api-w3stream.attoaioz.cyou/api/videos/create' \
-  -H 'stream-public-key: PUBLIC_KEY' \
-  -H 'stream-secret-key: SECRET_KEY' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "title": "AUDIO_TITLE",
-    "type": "audio",
-    "description": "DESCRIPTION",
-    "is_public": true,
-    "tags": ["tag1", "tag2"],
-    "metadata": [
-      {"key": "KEY", "value": "VALUE"}
-    ],
-    "qualities": [
-      {
-        "resolution": "highest",
-        "type": "hls",
-        "container_type": "mpegts",
-        "audio_config": {
-          "codec": "aac",
-          "bitrate": 320000,
-          "channels": "2",
-          "sample_rate": 48000,
-          "language": "en",
-          "index": 0
-        }
-      },
-      {
-        "resolution": "standard",
-        "type": "hls",
-        "container_type": "mpegts",
-        "audio_config": {
-          "codec": "aac",
-          "bitrate": 128000,
-          "channels": "2",
-          "sample_rate": 44100,
-          "language": "en",
-          "index": 0
-        }
-      }
-    ]
-  }'
-```
-
-Response: Extract `data.id` — this is the `AUDIO_ID` used in the next steps.
+Response: Extract `data.id` — this is the `VIDEO_ID` used in the next steps.
 
 ### Step 2: Upload File Part
 
-Upload the actual audio file binary to the created audio object.
-
+Upload the actual video file binary to the created video object.
 First, get the file size and compute the MD5 hash:
 
 ```bash
 # Get file size (cross-platform compatible)
-FILE_SIZE=$(stat -f%z /path/to/audio.mp3 2>/dev/null || stat -c%s /path/to/audio.mp3)
+FILE_SIZE=$(stat -f%z /path/to/video.mp4 2>/dev/null || stat -c%s /path/to/video.mp4)
 END_POS=$((FILE_SIZE - 1))
 
 # Compute MD5 hash
-HASH=$(md5sum /path/to/audio.mp3 | awk '{print $1}')
+HASH=$(md5sum /path/to/video.mp4 | awk '{print $1}')
 ```
 
 Then upload via multipart form-data with the Content-Range header:
 
 ```bash
-curl -s -X POST "https://api-w3stream.attoaioz.cyou/api/videos/AUDIO_ID/part" \
-  -H 'stream-public-key: PUBLIC_KEY' \
-  -H 'stream-secret-key: SECRET_KEY' \
+curl -s -X POST "https://api.aiozstream.network/api/media/VIDEO_ID/part" \
+  -H "stream-public-key: PUBLIC_KEY" \
+  -H "stream-secret-key: SECRET_KEY" \
   -H "Content-Range: bytes 0-$END_POS/$FILE_SIZE" \
-  -F "file=@/path/to/audio.mp3" \
+  -F "file=@/path/to/video.mp4" \
   -F "index=0" \
   -F "hash=$HASH"
 ```
 
-**Important:** The `Content-Range` header is required for the upload to succeed. Format: `bytes {start}-{end}/{total_size}` where:
-- For single-part uploads: `start=0`, `end=file_size-1`, `total_size=file_size`
-- For multi-part uploads: adjust start/end positions for each chunk
-
+**Important:** The `Content-Range` header is required for the upload to succeed. Format: `bytes {start}-{end}/{total_size}`.
 Form-data fields:
-- `file`: the audio file binary (use `@/path/to/file`)
-- `index`: 0 (for single-part upload, increment for multi-part)
+
+- `file`: the video file binary (use `@/path/to/video.mp4`)
+- `index`: 0 (for single-part upload)
 - `hash`: MD5 hash of the file part
 
 ### Step 3: Complete Upload
@@ -155,83 +162,60 @@ Form-data fields:
 After the file part is uploaded, call the complete endpoint to finalize:
 
 ```bash
-curl -s -X GET "https://api-w3stream.attoaioz.cyou/api/videos/AUDIO_ID/complete" \
+curl -s -X GET "https://api.aiozstream.network/api/media/VIDEO_ID/complete" \
   -H 'accept: application/json' \
-  -H 'stream-public-key: PUBLIC_KEY' \
-  -H 'stream-secret-key: SECRET_KEY'
+  -H "stream-public-key: PUBLIC_KEY" \
+  -H "stream-secret-key: SECRET_KEY"
 ```
 
 This triggers transcoding. The upload is now considered successful.
 
-## After Upload — Get Audio Link
+## After Upload — Get Video Link
 
-After completing the upload, fetch the audio detail to get the streaming URL:
+After completing the upload, fetch the video detail to get the streaming URL:
 
 ```bash
-curl -s 'https://api-w3stream.attoaioz.cyou/api/videos/AUDIO_ID' \
-  -H 'stream-public-key: PUBLIC_KEY' \
-  -H 'stream-secret-key: SECRET_KEY'
+curl -s "https://api.aiozstream.network/api/media/VIDEO_ID" \
+  -H "stream-public-key: PUBLIC_KEY" \
+  -H "stream-secret-key: SECRET_KEY"
 ```
 
-Parse the response to find the HLS URL from the `assets` or `hls` field and return it to the user.
-
-**Important:** Audio outputs do NOT have an `mp4_url` field. Only HLS/DASH streaming links are available.
+Parse the response to find the HLS or MP4 URL from the `assets` field and return it to the user.
 
 ## Custom Upload Config Reference
 
+_(Applicable if implementing custom logic via API directly)_
+
 ### Quality Presets (`resolution` field):
+
 - `standard` — Standard quality
 - `good` — Good quality
 - `highest` — Highest quality
 - `lossless` — Lossless quality
 
 ### Streaming Formats (`type` field):
+
 - `hls` — HTTP Live Streaming (container: `mpegts` or `mp4`)
 - `dash` — Dynamic Adaptive Streaming (container: `fmp4`)
 
-### Audio Config:
-- `codec`: `aac` (only supported codec)
-- `bitrate`: integer in bits/sec (e.g., 128000, 256000, 320000)
-- `channels`: "2" (stereo)
-- `sample_rate`: 8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000
-- `language`: BCP 47 code (e.g., `en`, `vi`)
-- `index`: 0
-
-### Recommended bitrates:
-- Podcast/Voice: 64000 - 128000 bps
-- Music standard: 128000 - 192000 bps
-- Music high quality: 192000 - 256000 bps
-- Music highest: 256000 - 320000 bps
-
-### Recommended sample rates:
-- Voice: 22050 or 32000
-- Music: 44100 or 48000
-
 ## Response Handling
 
-1. Parse the JSON response from the create call → extract `data.id`
-2. Compute MD5 hash of the audio file
-3. Upload the file part with the hash
-4. Call complete endpoint
-5. Fetch audio detail to get streaming URL
-6. Return the audio link to the user
-7. If the audio is still transcoding (status: transcoding), inform the user and suggest checking back later
+1. Run the appropriate script from the `scripts/` directory.
+2. Some scripts return raw JSON (`get_video_list`, `get_video_url_by_name`, `get_total_media`, `get_media_list`), while others print formatted summaries (`upload_video_file`, metrics scripts).
+3. Return useful fields explicitly (IDs, status, URLs, totals).
+4. If upload status is `transcoding` or URLs are empty, inform the user to check again later.
 
 ## Error Handling
 
 - **401**: Invalid API keys — ask user to verify their public and secret keys
-- **400**: Bad request — check the request body format
+- **Missing Parameters**: Scripts validate arguments; pass exactly what they require.
 - **500**: Server error — suggest retrying
 
 ## Example Interaction Flow
 
-1. User: "Upload my audio to AIOZ Stream"
+1. User: "Upload my video to AIOZ Stream"
 2. Ask for API keys (public + secret) if not known
-3. Ask for the audio file path
-4. Ask: "Default upload (quick) or custom config?"
-   - If default: ask for title only
-   - If custom: ask for title, quality preset, bitrate, sample rate, tags, etc.
-5. **Step 1:** Create audio object → get `AUDIO_ID`
-6. **Step 2:** Compute file hash, upload file part
-7. **Step 3:** Call complete endpoint
-8. Fetch audio detail → return streaming URL to user
+3. Ask for the video file path and title
+4. **Step 1:** Execute `./scripts/upload_video_file.sh PUBLIC_KEY SECRET_KEY "FILE_PATH" "TITLE"`
+5. Extract the outputted HLS/MP4 link
+6. Return the video link to the user

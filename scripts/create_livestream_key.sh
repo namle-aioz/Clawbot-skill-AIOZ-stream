@@ -1,6 +1,6 @@
 #!/bin/bash
 # Create livestream key with default configuration
-# Usage: ./create_livestream_key.sh PUBLIC_KEY SECRET_KEY
+# Usage: ./create_livestream_key.sh PUBLIC_KEY SECRET_KEY KEY_NAME
 
 PUBLIC_KEY="$1"
 SECRET_KEY="$2"
